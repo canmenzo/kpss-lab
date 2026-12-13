@@ -24,6 +24,10 @@ let gizli = oku("kpss_gizli", []);
 let tercih = { net: "yok", hedef: 20, tema: "koyu", ses: true, animasyon: true, ...oku("kpss_tercih", {}) };
 Efekt.kur(tercih);
 
+// gorsel holds raw markup, so it is only ever taken from the bundled bank, never from storage or a backup
+const BANKA_GORSEL = new Map(window.SORU_BANKASI.filter(s => s.gorsel).map(s => [s.id, s.gorsel]));
+const gorsel = q => BANKA_GORSEL.get(q.id) || "";
+
 const tumBanka = () => [...window.SORU_BANKASI, ...uretilen];
 const banka = () => tumBanka().filter(s => !gizli.includes(s.id));
 const dersler = () => [...new Set(banka().map(s => s.ders))];
@@ -214,8 +218,9 @@ function soruGoster() {
   zEl.textContent = ZOR_AD[q.zorluk]; zEl.dataset.z = q.zorluk;
   $("#soru-metin").textContent = q.soru;
   const gEl = $("#soru-gorsel");
-  gEl.hidden = !q.gorsel;
-  gEl.innerHTML = q.gorsel || "";
+  const gs = gorsel(q);
+  gEl.hidden = !gs;
+  gEl.innerHTML = gs;
   if (S.tempo) tempoYaz();
 
   const verilen = S.cevap[q.id];
@@ -476,7 +481,7 @@ function incelemeCiz(filtre) {
     return `<details data-sonuc="${sonuc}">
       <summary>${sorular.indexOf(q) + 1}. ${rozet} — ${esc(q.ders)} · ${esc(q.konu)} · ${ZOR_AD[q.zorluk]} · ${sn} sn</summary>
       <div class="soru-metin">${esc(q.soru)}</div>
-      ${q.gorsel ? `<div class="gorsel">${q.gorsel}</div>` : ""}
+      ${gorsel(q) ? `<div class="gorsel">${gorsel(q)}</div>` : ""}
       <div class="secenekler">${q.secenekler.map((m, j) =>
         `<div class="secenek ${j === q.dogru ? "dogru" : j === v ? "yanlis" : ""}"><b>${HARF[j]}</b><span>${esc(m)}</span></div>`).join("")}</div>
       ${q.cozum ? `<div class="cozum"><b>Çözüm</b>\n${esc(q.cozum)}</div>` : ""}
@@ -515,7 +520,7 @@ function tabloCiz(gruplar, baslik) {
   return `<table><tr><th>${baslik}</th><th>Doğru</th><th>Başarı</th><th></th></tr>` +
     satir.map(([k, g]) => {
       const p = Math.round(g.d / g.t * 100);
-      return `<tr><td>${esc(k)}</td><td>${g.d}/${g.t}</td><td>%${p}</td>
+      return `<tr><td>${esc(k)}</td><td>${esc(g.d)}/${esc(g.t)}</td><td>%${p}</td>
         <td><div class="bar"><i style="width:${p}%"></i></div></td></tr>`;
     }).join("") + "</table>";
 }
@@ -527,11 +532,11 @@ function istatistikCiz() {
   const topY = kayit.reduce((t, [, r]) => t + r.y, 0);
   const top = topD + topY;
   $("#genel-skor").innerHTML = `
-    <div><strong>${top}</strong><small>çözülen soru</small></div>
-    <div class="iyi"><strong>${topD}</strong><small>doğru</small></div>
-    <div class="kotu"><strong>${topY}</strong><small>yanlış</small></div>
+    <div><strong>${esc(top)}</strong><small>çözülen soru</small></div>
+    <div class="iyi"><strong>${esc(topD)}</strong><small>doğru</small></div>
+    <div class="kotu"><strong>${esc(topY)}</strong><small>yanlış</small></div>
     <div><strong>%${top ? Math.round(topD / top * 100) : 0}</strong><small>genel başarı</small></div>
-    <div><strong>${gunluk[bugun()] || 0}/${tercih.hedef}</strong><small>günlük hedef</small></div>
+    <div><strong>${esc(gunluk[bugun()] || 0)}/${esc(tercih.hedef)}</strong><small>günlük hedef</small></div>
     <div><strong>${seriHesapla()}</strong><small>gün seri</small></div>`;
 
   $("#grafik").innerHTML = grafikCiz();
@@ -550,14 +555,14 @@ function istatistikCiz() {
 
   const zSira = zayifKonular();
   $("#ist-konu").innerHTML = zSira.length
-    ? "<ul>" + zSira.map(([k, v]) => `<li>${esc(k)} — <b>${v}</b> yanlış</li>`).join("") + "</ul>"
+    ? "<ul>" + zSira.map(([k, v]) => `<li>${esc(k)} — <b>${esc(v)}</b> yanlış</li>`).join("") + "</ul>"
     : "<p class='bos-uyari'>Kayıtlı yanlış yok.</p>";
 
   const son = gecmis.slice(-10).reverse();
   $("#ist-gecmis").innerHTML = son.length
     ? `<table><tr><th>Tarih</th><th>Deneme</th><th>D/Y/B</th><th>Net</th><th>Süre</th></tr>` +
       son.map(g => `<tr><td>${new Date(g.t).toLocaleDateString("tr-TR")}</td><td>${esc(g.ad)}</td>
-        <td>${g.d}/${g.y}/${g.b}</td><td>${g.net % 1 ? g.net.toFixed(2) : g.net}</td>
+        <td>${esc(g.d)}/${esc(g.y)}/${esc(g.b)}</td><td>${esc(g.net % 1 ? g.net.toFixed(2) : g.net)}</td>
         <td>${Math.floor(g.sure / 60)} dk</td></tr>`).join("") + "</table>"
     : "<p class='bos-uyari'>Henüz deneme çözmedin.</p>";
 }
@@ -832,18 +837,59 @@ $("#btn-yedek-al").onclick = () => indir({
   surum: 3, tarih: new Date().toISOString(),
   uretilen, istat, yanlisHavuzu, srs, kartSrs, gecmis, gunluk, gizli, tercih
 }, "kpss-lab-yedek.json");
+// Keeps only known keys of a backup and coerces each to its expected type
+function yedekTemizle(v) {
+  const sayi = x => { const n = Number(x); return Number.isNaN(n) ? undefined : n; };
+  const nesne = x => x && typeof x === "object" && !Array.isArray(x) ? x : {};
+  const dizi = x => Array.isArray(x) ? x : [];
+  const tipler = {
+    s: String, n: sayi, b: x => typeof x === "boolean" ? x : undefined,
+    sd: x => dizi(x).map(String), nh: x => sayiHarita(x)
+  };
+  const sec = (o, alan) => {
+    const r = {};
+    for (const [k, tip] of Object.entries(alan)) {
+      if (!Object.hasOwn(o, k)) continue;
+      const d = tipler[tip](o[k]);
+      if (d !== undefined) r[k] = d;
+    }
+    return r;
+  };
+  const sayiHarita = x => Object.fromEntries(Object.entries(nesne(x)).map(([k, n]) => [k, sayi(n)]).filter(e => e[1] !== undefined));
+  const kayitHarita = (x, alan) => Object.fromEntries(Object.entries(nesne(x)).map(([k, o]) => [k, sec(nesne(o), alan)]));
+
+  const soruAlan = { id: "s", ders: "s", konu: "s", zorluk: "n", soru: "s", secenekler: "sd", dogru: "n", cozum: "s", ipucu: "s", uretilen: "b" };
+  const uretilen = dizi(v.uretilen).map(nesne).filter(q => q.id != null && q.soru != null && Array.isArray(q.secenekler)).map(q => {
+    const t = sec(q, soruAlan);
+    if (Object.hasOwn(q, "gorsel") && BANKA_GORSEL.has(t.id)) t.gorsel = BANKA_GORSEL.get(t.id);
+    return t;
+  });
+  const gecmisAlan = { t: "n", ad: "s", mod: "s", d: "n", y: "n", b: "n", net: "n", toplam: "n", sure: "n", dersNet: "nh", dersSoru: "nh" };
+  return {
+    uretilen,
+    istat: kayitHarita(v.istat, { d: "n", y: "n" }),
+    yanlisHavuzu: tipler.sd(v.yanlisHavuzu),
+    srs: kayitHarita(v.srs, { n: "n", t: "n" }),
+    kartSrs: kayitHarita(v.kartSrs, { n: "n", t: "n" }),
+    gecmis: dizi(v.gecmis).map(g => sec(nesne(g), gecmisAlan)),
+    gunluk: sayiHarita(v.gunluk),
+    gizli: tipler.sd(v.gizli),
+    tercih: sec(nesne(v.tercih), { net: "s", hedef: "n", tema: "s", ses: "b", animasyon: "b" })
+  };
+}
 $("#btn-yedek-yukle").onclick = () => $("#yedek-dosya").click();
 $("#yedek-dosya").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const fr = new FileReader();
   fr.onload = () => {
     try {
-      const v = JSON.parse(fr.result);
-      if (!v || typeof v !== "object") throw new Error("Geçersiz dosya");
-      uretilen = v.uretilen || []; istat = v.istat || {}; yanlisHavuzu = v.yanlisHavuzu || [];
-      srs = v.srs || {}; kartSrs = v.kartSrs || {}; gecmis = v.gecmis || [];
-      gunluk = v.gunluk || {}; gizli = v.gizli || [];
-      tercih = { ...tercih, ...(v.tercih || {}) };
+      const ham = JSON.parse(fr.result);
+      if (!ham || typeof ham !== "object") throw new Error("Geçersiz dosya");
+      const v = yedekTemizle(ham);
+      uretilen = v.uretilen; istat = v.istat; yanlisHavuzu = v.yanlisHavuzu;
+      srs = v.srs; kartSrs = v.kartSrs; gecmis = v.gecmis;
+      gunluk = v.gunluk; gizli = v.gizli;
+      tercih = { ...tercih, ...v.tercih };
       [["kpss_uretilen", uretilen], ["kpss_istat", istat], ["kpss_yanlis", yanlisHavuzu], ["kpss_srs", srs],
        ["kpss_kart", kartSrs], ["kpss_gecmis", gecmis], ["kpss_gunluk", gunluk], ["kpss_gizli", gizli],
        ["kpss_tercih", tercih]].forEach(([k, val]) => yaz(k, val));
